@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- Sin zoom, pantalla completa bajo la barra del sistema (notch) -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b0a14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Pulso: juego de ritmo</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0b0a14;--panel:#171528;--line:#2a2745;--txt:#f1eefc;--dim:#9a96b8;
+  --c0:#ff5d73;--c1:#ffb547;--c2:#35e0c2;--c3:#8f7dff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+/* touch-action:none evita zoom, scroll y "pull to refresh" mientras se juega */
+html,body,canvas{touch-action:none}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--txt);
+  font:500 16px/1.35 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#vid{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000;pointer-events:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none}
+#prog{position:absolute;left:0;right:0;top:env(safe-area-inset-top);height:3px;background:rgba(255,255,255,.08)}
+#prog i{display:block;height:100%;width:0;background:var(--txt)}
+#score{position:absolute;left:14px;top:calc(env(safe-area-inset-top) + 12px);font-weight:800;font-size:28px;font-variant-numeric:tabular-nums}
+#meter{position:absolute;left:14px;top:calc(env(safe-area-inset-top) + 48px);width:160px;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+#meter div{flex:1;height:9px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}
+#meter i{display:block;height:100%;width:60%;border-radius:5px}
+#meter.low{animation:pulse .45s infinite alternate}
+@keyframes pulse{to{opacity:.35}}
+#pauseBtn{pointer-events:auto;position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);width:46px;height:46px;
+  border-radius:13px;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:15px;letter-spacing:2px}
+#combo{position:absolute;left:0;right:0;top:15%;text-align:center;font-weight:800;font-size:60px;line-height:1;opacity:.92;font-variant-numeric:tabular-nums}
+#combo small{display:block;font-size:13px;font-weight:600;color:var(--dim);margin-top:4px}
+#judge{position:absolute;left:0;right:0;text-align:center;font-weight:800;font-size:26px;opacity:0}
+#count{position:absolute;left:0;right:0;top:34%;text-align:center;font-weight:800;font-size:96px}
+
+/* ---------- Menús ---------- */
+/* Dentro de los menús sí se permite desplazar en vertical (pantallas pequeñas) */
+.overlay{position:fixed;inset:0;display:flex;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
+  background:rgba(8,7,16,.78);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);overflow:auto;touch-action:pan-y}
+.overlay *{touch-action:pan-y}
+.card{width:100%;max-width:380px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;
+  display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:40px;line-height:1;font-weight:800;letter-spacing:-.02em}
+.bars{display:flex;gap:6px;margin:-4px 0 0}
+.bars span{height:6px;flex:1;border-radius:3px}
+.sub{margin:0;color:var(--dim)}
+.btn{appearance:none;border:0;border-radius:14px;padding:14px 16px;font:inherit;font-weight:700;color:var(--txt);background:#262244;text-align:center;cursor:pointer;display:block}
+.btn.main{background:var(--txt);color:#14101f}
+.btn:disabled{opacity:.35}
+.btn:active{transform:scale(.98)}
+#info{background:#0f0d1e;border-radius:12px;padding:10px 12px;color:var(--dim);font-size:14px;min-height:60px}
+#info b{display:block;color:var(--txt);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#info.err{color:#ff8a99}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.row.col{flex-direction:column;align-items:stretch;gap:6px}
+.row b{font-variant-numeric:tabular-nums}
+.seg{display:flex;background:#0f0d1e;border-radius:12px;padding:3px;flex:1;max-width:230px}
+.seg button{flex:1;border:0;background:none;color:var(--dim);font:inherit;font-weight:600;font-size:14px;padding:9px 0;border-radius:9px}
+.seg button.on{background:#322d5c;color:var(--txt)}
+input[type=range]{width:100%;accent-color:#f1eefc;height:32px;touch-action:none!important}
+small{color:var(--dim);font-size:12.5px}
+.chk{display:flex;gap:10px;align-items:center;color:var(--dim);font-size:14px}
+.chk input{width:20px;height:20px;accent-color:#f1eefc}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stats div{background:#0f0d1e;border-radius:12px;padding:10px 12px}
+.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.stats span{color:var(--dim);font-size:13px}
+.tip{border:1px dashed var(--line);border-radius:12px;padding:10px 12px;color:var(--dim);font-size:13.5px}
+.tip b{color:var(--txt)}
+#lib{max-height:min(46vh,420px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:6px}
+.gh{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--dim);padding:8px 4px 2px}
+.song{flex:none;display:flex;align-items:center;gap:12px;padding:8px;border-radius:14px;background:#0f0d1e;border:1px solid transparent;cursor:pointer}
+.song.sel{border-color:var(--c3);background:#1b1736}
+.cover{flex:none;width:56px;height:56px;border-radius:12px;background:#0f0d1e center/cover no-repeat;display:flex;align-items:center;justify-content:center;font-size:22px;color:rgba(255,255,255,.85)}
+.cover.def{background-image:linear-gradient(180deg,rgba(11,10,20,.1),rgba(11,10,20,.75)),linear-gradient(90deg,var(--c0) 0 25%,var(--c1) 25% 50%,var(--c2) 50% 75%,var(--c3) 75%)}
+.meta{flex:1;min-width:0}
+.meta b,.meta small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta b{font-size:15px}
+.pv{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:#262244;color:var(--txt);font-size:15px}
+.pv.on{background:var(--txt);color:#14101f}
+.card{animation:in .22s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+h2{margin:0;font-size:20px;font-weight:800}
+.top{display:flex;align-items:center;gap:12px}
+.back{flex:none;border:0;border-radius:12px;background:#262244;color:var(--txt);font:inherit;font-weight:700;font-size:14px;padding:10px 14px}
+.lbl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--dim)}
+.chip{color:var(--c2);font-weight:600}
+#mainList{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.mi{display:flex;align-items:center;gap:14px;padding:16px 14px;border-radius:16px;border:1px solid transparent;background:#0f0d1e;color:var(--txt);font:inherit;text-align:left;transition:background .15s,border-color .15s}
+.mi i{flex:none;width:4px;height:30px;border-radius:2px;background:transparent;transition:background .15s}
+.mi span{flex:1;min-width:0}
+.mi b{display:block;font-size:19px}
+.mi small{display:block}
+.mi em{font-style:normal;color:var(--dim);font-size:24px}
+.mi.on{background:#1b1736;border-color:var(--c3)}
+.mi.on i{background:var(--c3)}
+.mi.on em{color:var(--txt)}
+.rec{grid-column:1/-1;text-align:center}
+.rec b{font-size:17px}
+</style>
+</head>
+<body>
+<!-- Video de fondo (solo si se cargó un video); queda DETRÁS del canvas -->
+<video id="vid" playsinline muted preload="auto" disablepictureinpicture></video>
+<canvas id="cv"></canvas>
+
+<!-- HUD durante la partida -->
+<div id="hud" hidden>
+  <div id="prog"><i></i></div>
+  <div id="score">0</div>
+  <div id="meter"><div><i></i></div><span>60%</span></div>
+  <button id="pauseBtn" aria-label="Pausa">II</button>
+  <div id="combo"></div>
+  <div id="judge"></div>
+  <div id="count"></div>
+</div>
+
+<!-- Menú: principal → dificultad y velocidad → canciones; Opciones aparte -->
+<div id="menu" class="overlay">
+  <div class="card" id="s-main">
+    <h1>Pulso</h1>
+    <div class="bars"><span style="background:var(--c0)"></span><span style="background:var(--c1)"></span><span style="background:var(--c2)"></span><span style="background:var(--c3)"></span></div>
+    <div id="mainList">
+      <button class="mi on" data-a="play"><i></i><span><b>Jugar</b><small>Elige dificultad y canción</small></span><em>›</em></button>
+      <button class="mi" data-a="practice"><i></i><span><b>Práctica</b><small>La energía no te elimina</small></span><em>›</em></button>
+      <button class="mi" data-a="opts"><i></i><span><b>Opciones</b><small>Offset, vibración y guía de carpeta</small></span><em>›</em></button>
+      <button class="mi" id="demoBtn" data-a="demo"><i></i><span><b>Demo</b><small>Prueba rápida con una canción integrada</small></span><em>›</em></button>
+    </div>
+  </div>
+
+  <div class="card" id="s-diff" hidden>
+    <div class="top"><button class="back" data-go="main">‹ Menú</button><h2>Dificultad y velocidad</h2></div>
+    <div class="row col"><span class="lbl">Dificultad</span>
+      <div class="seg" id="diff" style="max-width:none"><button data-d="easy">Fácil</button><button data-d="normal">Normal</button><button data-d="hard">Difícil</button><button data-d="extreme">Extremo</button></div>
+      <small id="diffNote"></small>
+    </div>
+    <div class="row col"><span class="lbl">Velocidad</span>
+      <div class="seg" id="speed" style="max-width:none"><button data-s="slow">Lento</button><button data-s="normal">Normal</button><button data-s="fast">Rápido</button></div>
+    </div>
+    <small class="chip" hidden>● Modo práctica activado</small>
+    <button id="toSongs" class="btn main">Elegir canción ›</button>
+  </div>
+
+  <div class="card" id="s-songs" hidden>
+    <div class="top"><button class="back" data-go="diff">‹ Dificultad</button><h2>Canciones</h2></div>
+    <label class="btn main" for="dir">Elegir carpeta</label>
+    <input id="dir" type="file" webkitdirectory directory multiple accept="audio/*,video/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.m4v,.mov,.webm" hidden>
+    <div id="libBox" hidden>
+      <div class="seg" id="fType" style="max-width:none"><button data-t="all">Todos</button><button data-t="mp3">MP3</button><button data-t="mp4">MP4</button></div>
+      <div class="row" style="margin:8px 0"><small id="libCount"></small><div class="seg" id="fSort"><button data-o="name">Nombre</button><button data-o="folder">Subcarpeta</button></div></div>
+      <div id="lib"></div>
+    </div>
+    <label class="btn" for="file">Cargar un archivo suelto</label>
+    <input id="file" type="file" accept="audio/*,video/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.mp4,.m4v,.mov,.webm" hidden>
+    <div id="info"><b id="sName">Ninguna canción cargada</b><span id="sMeta">Si es un video, se reproduce de fondo.</span></div>
+    <small class="chip" hidden>● Modo práctica activado</small>
+    <button id="startBtn" class="btn main" disabled>Empezar</button>
+    <small>¿Cómo elegir la carpeta? Mira la guía en Opciones.</small>
+  </div>
+
+  <div class="card" id="s-opts" hidden>
+    <div class="top"><button class="back" data-go="main">‹ Menú</button><h2>Opciones</h2></div>
+    <div class="row col"><div class="row"><span>Offset</span><b id="offV">0 ms</b></div>
+      <input id="off" type="range" min="-200" max="200" step="5" value="0">
+      <small>Súbelo si el sonido llega tarde (audífonos Bluetooth). Bájalo si llega antes.</small>
+    </div>
+    <label class="chk"><input type="checkbox" id="practice"> Modo práctica: la energía no te elimina</label>
+    <label class="chk"><input type="checkbox" id="vib"> Vibrar al acertar notas</label>
+    <small id="vibNote"></small>
+    <div class="tip"><b>Guía de carpeta:</b> guarda tus canciones y videos en una carpeta llamada <b>Pulso</b> (o <b>Música</b>). Al tocar «Elegir carpeta» se abre el selector de tu teléfono: <b>elige esa carpeta manualmente</b>. Si tu navegador solo deja marcar archivos, selecciónalos todos a la vez. Hay que volver a elegirla cada vez que abras el juego.</div>
+  </div>
+</div>
+
+<!-- Diálogo de pausa / fin de partida -->
+<div id="dlg" class="overlay" hidden>
+  <div class="card">
+    <h1 id="dTitle"></h1>
+    <div class="stats" id="dStats"></div>
+    <button id="bResume" class="btn main">Continuar</button>
+    <button id="bRetry" class="btn main">Reintentar</button>
+    <button id="bSongs" class="btn">Cambiar canción</button>
+    <button id="bMenu" class="btn">Menú</button>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+/* =====================================================================
+   CONSTANTES Y ESTADO
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d'), vid = $('vid');
+const RGB = ['255,93,115','255,181,71','53,224,194','143,125,255','236,233,250'];   // paleta de carriles
+const LANES = {easy:3, normal:3, hard:4, extreme:5};                  // carriles por dificultad
+const LAYOUT = {3:{k:['f',' ','j'], c:[0,2,3]}, 4:{k:['d','f','j','k'], c:[0,1,2,3]}, 5:{k:['d','f',' ','j','k'], c:[0,1,4,2,3]}};   // teclas y colores
+// Castigo al fallar: energía (%) que se pierde al fallar o dejar pasar una ficha (miss) y al tocar en vacío (empty); pts = puntos descontados.
+// Fácil y Normal quedan como estaban; Difícil y Extremo castigan bastante más. Soltar antes una nota larga NO castiga.
+const PEN = {easy:{miss:8, empty:1, pts:0}, normal:{miss:8, empty:1, pts:0}, hard:{miss:14, empty:2, pts:50}, extreme:{miss:22, empty:3, pts:100}};
+const rgba = (i, a) => `rgba(${RGB[LC[i]]},${a})`;
+let NL = 4, KEYS = {}, KL = [], LC = [0,1,2,3];                       // carriles activos (los fija applyLanes según la dificultad)
+const PERFECT = .06, GOOD = .13;          // ventanas de acierto en segundos (±)
+const LEAD = 2.5;                         // segundos de cuenta atrás antes de que empiece el audio
+const FALL = {slow:1.7, normal:1.2, fast:.85}; // segundos que tarda una ficha en bajar hasta la línea
+const MINGAP = .24;                       // tiempo mínimo entre fichas (s)
+
+let AC = null, buf = null, curName = '', vidURL = null, notes = [], src = null, gain = null;
+let state = 'menu';                       // menu | play | pause | over
+let startAt = 0, head = 0, vis = 0, frozen = 0, failT = 0, lastNow = 0, lastEnd = 0;
+let endAt = 0, endWin = false, endTm = 0, parts = [], lastDraw = 0;   // animación de cierre
+let energy = 60, score = 0, combo = 0, maxCombo = 0, cnt = {p:0, g:0, m:0}, fall = 1.2, practice = false;
+let W = 0, H = 0, dpr = 1, x0 = 0, fw = 0, hitY = 0, th = 0, pps = 1;
+const flash = [0,0,0,0,0], held = [0,0,0,0,0], ptr = new Map(); let fx = [];
+const T = () => performance.now() / 1000;  // reloj solo para efectos visuales
+const store = {
+  get(k, d){ try { return localStorage.getItem(k) ?? d; } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
+};
+
+/* =====================================================================
+   TAMAÑO DEL CAMPO DE JUEGO
+   ===================================================================== */
+function resize(){
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fw = Math.min(W, 480, NL * 150); x0 = (W - fw) / 2;     // en PC el campo se limita a 480 px
+  hitY = H * .78;                               // línea de golpe
+  th = Math.min(H * .13, 130);                  // alto de las fichas
+  pps = (hitY + th) / fall;                     // píxeles por segundo
+  $('judge').style.top = (hitY - 110) + 'px';
+}
+addEventListener('resize', resize);
+
+/* =====================================================================
+   ANÁLISIS DE AUDIO: detección de onsets y asignación de carriles
+   ===================================================================== */
+const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+
+// Decodifica con un OfflineAudioContext (no necesita gesto del usuario). Soporta Safari antiguo (callbacks).
+function decode(ab){
+  return new Promise((res, rej) => {
+    const o = new OAC(2, 1, 44100);
+    const p = o.decodeAudioData(ab, res, rej);
+    if (p && p.catch) p.catch(rej);
+  });
+}
+
+let feat = null;                                 // características del audio: se calculan UNA vez por canción
+// Dificultad. nps: notas por segundo objetivo (sin contar dobles); gap: separación mínima entre notas (s); hold: probabilidad de convertir un sustain;
+// chordGap: segundos mínimos entre dobles; chordPct: percentil de fuerza que cuenta como "golpe fuerte" para una doble.
+// Todas las notas salen de picos reales del audio: se ordenan por lo claramente que destacan y se queda con los más claros hasta el objetivo,
+// así que cada dificultad contiene a la anterior (más notas, mismo ritmo) y cambiarla nunca desfasa nada.
+const DIFF = {
+  easy:    {nps:1.0, gap:.45, hold:.5, chordGap:1e9, chordPct:.9},
+  normal:  {nps:1.7, gap:.28, hold:.7, chordGap:1.8, chordPct:.88},
+  hard:    {nps:2.6, gap:.20, hold:.7, chordGap:1.0, chordPct:.82},
+  extreme: {nps:4.4, gap:.13, hold:.6, chordGap:.55, chordPct:.7}
+};
+// Candidatos: todos los picos de energía razonables (umbral suave), con su "prominencia" = subida / media local (±0.5 s)
+function cands(P){
+  const {sr, hop, F, br, fl, pre} = P, out = [];
+  for (let f = 3; f < F - 3; f++){
+    const v = fl[f]; if (v <= .02) continue;
+    const lo = Math.max(0, f - 40), hi = Math.min(F, f + 41), mean = (pre[hi] - pre[lo]) / (hi - lo);
+    if (v < mean * .75 + .02) continue;
+    let ok = true;                                      // debe ser máximo local
+    for (let j = 1; j <= 2; j++) if (fl[f-j] > v || fl[f+j] >= v){ ok = false; break; }
+    const t = (f - 1) * hop / sr; if (!ok || t < .6) continue;
+    out.push({t, s:v, sc:v / (mean + .05), br:br[f] + br[f+1], lane:0, dur:0, f});
+  }
+  return out;
+}
+function features(b){
+  const sr = b.sampleRate, hop = 512, F = Math.floor(b.length / hop);
+  const a = b.getChannelData(0), c = b.numberOfChannels > 1 ? b.getChannelData(1) : a;
+
+  // 1) Por cada ventana: energía (log) y "brillo" (energía de la derivada / energía total)
+  const lv = new Float32Array(F), br = new Float32Array(F);
+  for (let f = 0; f < F; f++){
+    let e = 0, d = 0, p = 0;
+    for (let i = f * hop, z = i + hop; i < z; i++){
+      const x = (a[i] + c[i]) * .5; e += x * x;
+      const df = x - p; d += df * df; p = x;
+    }
+    lv[f] = Math.log(1e-5 + e / hop);
+    br[f] = d / (e + 1e-9);
+  }
+  // 2) Flujo de energía: solo subidas bruscas = transientes
+  const fl = new Float32Array(F);
+  for (let f = 2; f < F; f++) fl[f] = Math.max(0, lv[f] - lv[f-2]);
+  const pre = new Float64Array(F + 1);
+  for (let f = 0; f < F; f++) pre[f+1] = pre[f] + fl[f];
+
+  return {b, sr, hop, F, lv, br, fl, pre};
+}
+
+function analyze(b, diff){
+  const P = feat && feat.b === b ? feat : (feat = features(b));
+  const {sr, hop, F, lv, br, fl, pre} = P, D = DIFF[diff] || DIFF.normal;
+  // 3) Selección: los candidatos más prominentes primero, respetando la separación mínima, hasta el objetivo de notas/s
+  if (!P.cand) P.cand = cands(P);
+  const cand = P.cand; let jit = (b.length | 0) + 1;                // desempate pseudoaleatorio fijo: reparte las notas por toda la canción
+  const jr = () => ((jit = (Math.imul(jit, 1664525) + 1013904223) | 0) >>> 0) / 4294967296;
+  const key = cand.map(c => c.sc * (1 + .04 * jr())), order = cand.map((_, i) => i).sort((x, y) => key[y] - key[x]);
+  const gF = Math.round(D.gap * sr / hop), occ = new Uint8Array(F + 2 * gF + 2), want = Math.round(b.duration * D.nps); let picked = [];
+  for (const i of order){
+    if (picked.length >= want) break;
+    const n = cand[i]; let free = true;
+    for (let f = n.f; f <= n.f + 2 * gF; f++) if (occ[f]){ free = false; break; }       // occ desplazado gF: cubre n.f ± gF
+    if (!free) continue;
+    occ[n.f + gF] = 1; picked.push(Object.assign({}, n));                               // copia: carril y duración se asignan después
+  }
+  picked.sort((x, y) => x.t - y.t);
+
+  // 4) Notas largas: si tras el golpe la energía sigue alta >= .35 s, se vuelve sustain (tope 1.5 s)
+  const SR = hop / sr;                                    // segundos por ventana
+  for (const n of picked){
+    const f = n.f, pk = Math.max(lv[f], lv[f+1], lv[f+2]);
+    let k = f + 3;
+    while (k < F && (k - f) * SR < 1.5 && lv[k] > pk - 1.3 && fl[k] < .5) k++;  // se corta si baja la energía o llega otro golpe
+    const d = (k - f) * SR - .1;
+    n.dur = d >= .35 ? Math.min(d, 1.5) : 0;
+  }
+
+  // 5) Carriles. Graves a la izquierda, agudos a la derecha (cuartiles de brillo) + variedad aleatoria
+  let seed = b.length | 0;                                // misma canción = mismo patrón
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const bs = picked.map(n => n.br).sort((x, y) => x - y);
+  const NLs = LANES[diff] || 4, q = Array.from({length: NLs - 1}, (_, i) => bs[Math.floor(bs.length * (i + 1) / NLs)]), med = bs[bs.length >> 1];   // cuantiles de brillo → un tramo por carril
+  const ss = picked.map(n => n.s).sort((x, y) => x - y), sTh = ss[Math.floor(ss.length * D.chordPct)]; // "golpe fuerte" = top 12 %
+  const busy = new Array(NLs).fill(0);                              // hasta cuándo está ocupado cada carril (notas largas)
+  let last = -1, lastT = -9, holdEnd = 0, lastChord = -9; const out = [];
+  for (const n of picked){
+    const free = l => busy[l] <= n.t;
+    const pick = (pref, ex) => { for (let k = 0; k < NLs; k++){ const l = (pref + k) % NLs; if (l !== ex && free(l)) return l; } return -1; };
+    let pref = q.findIndex(t => n.br < t); if (pref < 0) pref = NLs - 1;
+    if (rnd() < .4) pref = (pref + 1 + Math.floor(rnd() * (NLs - 1))) % NLs;
+    const l = pick(pref, n.t - lastT < .5 ? last : -1);  // no repite carril si el intervalo es corto
+    if (l < 0) continue;                                  // todos ocupados: se omite la nota
+    // una sola nota larga a la vez, con pausa de .8 s entre sustains y solo ~70 % de las candidatas
+    const dur = (n.t >= holdEnd + .8 && rnd() < D.hold) ? n.dur : 0;
+    n.lane = l; n.dur = dur; busy[l] = n.t + (dur ? dur + .15 : 0);
+    if (dur) holdEnd = n.t + dur;
+    out.push(n);
+    // Acorde (máx. 2 notas): golpe muy fuerte y brillante, sin sustain activo, como mucho uno cada 1.2 s
+    if (!dur && holdEnd <= n.t && n.s >= sTh && n.br > med && n.t - lastChord > D.chordGap){
+      const l2 = pick((l + 2 + Math.floor(rnd() * (NLs - 2))) % NLs, l);
+      if (l2 >= 0){ out.push({t:n.t, s:n.s, br:n.br, lane:l2, dur:0}); busy[l2] = n.t; lastChord = n.t; }
+    }
+    last = l; lastT = n.t;
+  }
+  picked = out;
+
+  // 5) Estimación de BPM por autocorrelación del flujo de energía (70–180 BPM)
+  let bpm = 0, bv = -1; const L = Math.max(0, Math.min(F - 200, 8000));
+  for (let m = 70; m <= 180; m++){
+    const lag = Math.round(60 * sr / hop / m); let s = 0;
+    for (let i = 0; i + lag < L; i++) s += fl[i] * fl[i + lag];
+    if (s > bv){ bv = s; bpm = m; }
+  }
+  return {notes: picked, bpm};
+}
+
+// Canción de prueba generada por código (bombo, caja y hi-hat a 124 BPM)
+function makeDemo(){
+  const sr = 22050, dur = 45, N = sr * dur;
+  const b = new OAC(1, 1, sr).createBuffer(1, N, sr), d = b.getChannelData(0);
+  const beat = 60 / 124;
+  for (let k = 0; k * beat / 2 < dur - 1; k++){
+    const t0 = Math.floor(k * beat / 2 * sr);
+    if (k % 2 === 0){                                         // bombo en cada pulso
+      for (let i = 0; i < sr * .2; i++) d[t0 + i] += Math.sin(2 * Math.PI * (45 * i / sr + 80 * (1 - Math.exp(-i / 900)) * .01 * 120)) * Math.exp(-i / 2200) * .9;
+    }
+    if (k % 4 === 2){                                         // caja en 2 y 4
+      for (let i = 0; i < sr * .12; i++) d[t0 + i] += (Math.random() * 2 - 1) * Math.exp(-i / 700) * .6;
+    }
+    if (k % 16 === 8){                                        // pad sostenido (genera una nota larga)
+      for (let i = 0; i < sr * .9; i++) d[t0 + i] += Math.sin(2 * Math.PI * 220 * i / sr) * .8 * Math.min(1, i / 300, (sr * .9 - i) / 1500);
+    }
+    if (k % 2 === 1){                                         // hi-hat a contratiempo
+      for (let i = 0; i < sr * .04; i++) d[t0 + i] += (Math.random() * 2 - 1) * Math.exp(-i / 150) * .25;
+    }
+  }
+  return b;
+}
+
+/* ---------- Carga de canción ---------- */
+const sName = $('sName'), sMeta = $('sMeta'), info = $('info');
+function setInfo(name, meta, err){ sName.textContent = name; sMeta.textContent = meta; info.classList.toggle('err', !!err); }
+
+// Quita el video anterior: libera el archivo, lo oculta y vuelve al fondo oscuro predeterminado
+function clearVideo(){
+  vid.onloadedmetadata = vid.onerror = null;
+  vid.pause(); vid.style.display = 'none';
+  if (vidURL){ vid.removeAttribute('src'); vid.load(); URL.revokeObjectURL(vidURL); vidURL = null; }
+}
+async function loadFile(f){
+  if (loading) return; loading = true; stopPreview();       // una carga a la vez: evita que una canción lenta pise a otra
+  try { await loadFile0(f); } finally { loading = false; }
+}
+async function loadFile0(f){
+  $('startBtn').disabled = true; clearVideo(); buf = null;
+  setInfo(f.name, 'Analizando el ritmo…');
+  await new Promise(r => setTimeout(r, 50));   // deja pintar el mensaje
+  const isVid = /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm)$/i.test(f.name);
+  try {
+    const b = await decode(await f.arrayBuffer());   // decodifica la pista de audio (también de MP4/WEBM/MOV)
+    if (isVid){                                      // el mismo archivo se usa como video de fondo
+      const url = URL.createObjectURL(f);
+      const ok = await new Promise(res => {
+        vid.onloadedmetadata = () => res(vid.videoWidth > 0);   // sin imagen (p. ej. .mp4 solo de audio) = se trata como audio
+        vid.onerror = () => res(false);
+        setTimeout(() => res(false), 8000);
+        vid.muted = true; vid.src = url; vid.load();
+      });
+      vid.onloadedmetadata = vid.onerror = null;
+      if (ok) vidURL = url; else { URL.revokeObjectURL(url); vid.removeAttribute('src'); vid.load(); }
+    }
+    useBuffer(b, f.name.replace(/\.[^.]+$/, ''));
+  } catch(e){ clearVideo(); buf = null; setInfo(f.name, 'No se pudo extraer el audio. Prueba con MP3, WAV, OGG, M4A, MP4 o WEBM.', true); }
+}
+function useBuffer(b, name){
+  const r = analyze(b, diff); buf = b; curName = name; notes = r.notes;
+  const nl = notes.filter(n => n.dur > 0).length, nc = notes.filter((n, i) => i && n.t === notes[i-1].t).length;
+  const m = Math.floor(b.duration / 60), s = String(Math.floor(b.duration % 60)).padStart(2, '0');
+  if (notes.length < 4){ $('startBtn').disabled = true; setInfo(name, 'Casi no hay golpes marcados en esta pista. Prueba con otra canción.', true); return; }
+  setInfo(name, `${NL} carriles · ${notes.length} fichas (${nl} largas, ${nc} dobles). Ritmo aproximado: ${r.bpm} BPM. Duración ${m}:${s}.${vidURL ? ' Con video de fondo.' : ''}`);
+  $('startBtn').disabled = false;
+}
+$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadFile(f); e.target.value = ''; });
+$('demoBtn').addEventListener('click', () => { stopPreview(); cur = null; markSel(); clearVideo(); useBuffer(makeDemo(), 'Demo (124 BPM)'); });
+
+/* =====================================================================
+   BIBLIOTECA DE CARPETA: lista, filtros, portadas (ID3v2 APIC / fotograma de video) y preview
+   ===================================================================== */
+let loading = false, lib = [], view = [], cur = null, pvIt = null, pvUrl = null, pvT = 0;
+let ftype = store.get('ftype', 'all'), fsort = store.get('fsort', 'name');
+const libEl = $('lib'), pa = new Audio();                 // el preview usa su propio <audio>: no toca el AudioContext del juego
+pa.preload = 'auto';
+
+/* ---------- Portadas ---------- */
+// Miniatura cuadrada de 112 px (recorte centrado): así cientos de canciones no consumen memoria con imágenes enormes
+function thumb(src, w, h){
+  if (!w || !h) throw new Error('sin imagen');
+  const S = 112, c = document.createElement('canvas'); c.width = c.height = S;
+  const k = Math.max(S / w, S / h), dw = w * k, dh = h * k;
+  c.getContext('2d').drawImage(src, (S - dw) / 2, (S - dh) / 2, dw, dh);
+  return c.toDataURL('image/jpeg', .72);
+}
+// Lector ID3v2.2/2.3/2.4: recorre los frames hasta APIC (o PIC) y corta la imagen por su firma JPEG/PNG
+async function id3Cover(f){
+  const hd = new Uint8Array(await f.slice(0, 10).arrayBuffer());
+  if (hd[0] !== 73 || hd[1] !== 68 || hd[2] !== 51) return null;                     // "ID3"
+  const ver = hd[3], size = (hd[6] << 21) | (hd[7] << 14) | (hd[8] << 7) | hd[9];   // tamaño "synchsafe"
+  const d = new Uint8Array(await f.slice(10, 10 + Math.min(size, 12e6)).arrayBuffer());
+  let p = 0;
+  if ((hd[5] & 0x40) && ver > 2) p = ver === 4 ? (d[0] << 21 | d[1] << 14 | d[2] << 7 | d[3]) : ((d[0] << 24 | d[1] << 16 | d[2] << 8 | d[3]) + 4);   // cabecera extendida
+  const v2 = ver === 2, hl = v2 ? 6 : 10;
+  while (p + hl <= d.length){
+    const id = String.fromCharCode(...d.subarray(p, p + (v2 ? 3 : 4)));
+    if (!/^[A-Z0-9]+$/.test(id)) break;                                              // relleno: no hay más frames
+    const fs = v2 ? (d[p+3] << 16 | d[p+4] << 8 | d[p+5]) : ver === 4 ? (d[p+4] << 21 | d[p+5] << 14 | d[p+6] << 7 | d[p+7]) : ((d[p+4] << 24 | d[p+5] << 16 | d[p+6] << 8 | d[p+7]) >>> 0);
+    if (id === 'APIC' || id === 'PIC'){
+      const b = d.subarray(p + hl, p + hl + fs);
+      for (let i = 2; i < Math.min(b.length - 4, 600); i++){                         // la imagen empieza tras MIME y descripción
+        const jpg = b[i] === 255 && b[i+1] === 216 && b[i+2] === 255, png = b[i] === 137 && b[i+1] === 80 && b[i+2] === 78 && b[i+3] === 71;
+        if (jpg || png) return new Blob([b.subarray(i)], {type: jpg ? 'image/jpeg' : 'image/png'});
+      }
+      return null;
+    }
+    p += hl + fs;
+  }
+  return null;
+}
+async function audioCover(f){
+  const bl = await id3Cover(f); if (!bl) return null;
+  const u = URL.createObjectURL(bl);
+  try { const im = new Image(); im.src = u; await im.decode(); return thumb(im, im.naturalWidth, im.naturalHeight); }
+  finally { URL.revokeObjectURL(u); }
+}
+function vidThumb(f){                                                                // fotograma cercano al inicio del video
+  return new Promise(res => {
+    const v = document.createElement('video'), u = URL.createObjectURL(f);
+    const done = r => { clearTimeout(tm); v.onloadeddata = v.onseeked = v.onerror = null; v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); res(r); };
+    const tm = setTimeout(() => done(null), 7000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onerror = () => done(null);
+    v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 3); };
+    v.onseeked = () => { try { done(thumb(v, v.videoWidth, v.videoHeight)); } catch(e){ done(null); } };
+    v.src = u;
+  });
+}
+// Las portadas se piden solo cuando la fila entra en pantalla, de 2 en 2
+const cq = []; let crun = 0;
+function paintCover(it){ if (it.el && it.cover){ it.el.classList.remove('def'); it.el.textContent = ''; it.el.style.backgroundImage = `url(${it.cover})`; } }
+function pumpCovers(){
+  while (crun < 2 && cq.length){
+    const it = cq.shift(); crun++;
+    (it.kind === 'mp4' ? vidThumb(it.f) : audioCover(it.f)).catch(() => null).then(c => { it.cover = c; it.busy = false; crun--; paintCover(it); pumpCovers(); });
+  }
+}
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; io.unobserve(e.target);
+  const it = view[e.target.dataset.i]; if (it && it.cover === undefined && !it.busy){ it.busy = true; cq.push(it); pumpCovers(); }
+}), {root: libEl, rootMargin: '200px'});
+
+/* ---------- Lista ---------- */
+const AUDIO_RE = /\.(mp3|wav|ogg|m4a|aac|flac)$/i, VIDEO_RE = /\.(mp4|m4v|mov|webm)$/i;
+function addFiles(fs){
+  lib = [];
+  for (const f of fs){
+    const vd = /^video\//.test(f.type) || VIDEO_RE.test(f.name);
+    if (!vd && !/^audio\//.test(f.type) && !AUDIO_RE.test(f.name)) continue;
+    lib.push({f, kind: vd ? 'mp4' : 'mp3', name: f.name.replace(/\.[^.]+$/, ''), ext: f.name.split('.').pop().toUpperCase(),
+              folder: (f.webkitRelativePath || '').split('/').slice(1, -1).join(' / ')});   // subcarpeta relativa a la carpeta elegida
+  }
+  stopPreview(); cur = null; $('libBox').hidden = !lib.length; renderLib();
+  if (!lib.length) setInfo('Sin canciones', 'No se encontraron audios ni videos en esa selección.', true);
+  else setInfo(`${lib.length} archivos en la biblioteca`, 'Toca una canción para elegirla; usa ▶ para escuchar un preview.');
+}
+function renderLib(){
+  io.disconnect(); libEl.textContent = '';
+  view = lib.filter(it => ftype === 'all' || it.kind === ftype);
+  view.sort((a, b) => (fsort === 'folder' ? a.folder.localeCompare(b.folder, 'es') : 0) || a.name.localeCompare(b.name, 'es', {numeric:true}));
+  $('libCount').textContent = view.length + (view.length === 1 ? ' canción' : ' canciones');
+  let grp = null;
+  view.forEach((it, i) => {
+    if (fsort === 'folder' && it.folder !== grp){ grp = it.folder; const h = document.createElement('div'); h.className = 'gh'; h.textContent = grp || 'Carpeta principal'; libEl.appendChild(h); }
+    const r = document.createElement('div'); r.className = 'song'; r.dataset.i = i;
+    r.innerHTML = '<div class="cover def">♪</div><div class="meta"><b></b><small></small></div><button class="pv" aria-label="Preview">▶</button>';
+    r.querySelector('b').textContent = it.name; r.querySelector('small').textContent = it.ext + (it.folder ? ' · ' + it.folder : '');
+    libEl.appendChild(r); it.el = r.firstChild;
+    if (it.cover) paintCover(it); else if (it.cover === undefined) io.observe(r);
+  });
+  markSel(); markPv();
+}
+function markSel(){ libEl.querySelectorAll('.song').forEach(r => r.classList.toggle('sel', view[r.dataset.i] === cur)); }
+function markPv(){ libEl.querySelectorAll('.song').forEach(r => { const on = view[r.dataset.i] === pvIt, b = r.querySelector('.pv'); b.textContent = on ? '■' : '▶'; b.classList.toggle('on', on); }); }
+
+/* ---------- Preview: <audio> aparte; se detiene al empezar, al cambiar de canción y al salir del menú ---------- */
+function stopPreview(){
+  clearTimeout(pvT); pa.onended = pa.onerror = pa.onloadedmetadata = null; pa.pause();
+  if (pvUrl){ pa.removeAttribute('src'); pa.load(); URL.revokeObjectURL(pvUrl); pvUrl = null; }
+  if (pvIt){ pvIt = null; markPv(); }
+}
+function togglePreview(it){
+  if (state !== 'menu') return;
+  const same = pvIt === it; stopPreview(); if (same) return;
+  pvIt = it; pvUrl = URL.createObjectURL(it.f); pa.src = pvUrl; markPv();
+  pa.onloadedmetadata = () => { try { pa.currentTime = Math.min(30, pa.duration * .25) || 0; } catch(e){} };   // salta a un tramo representativo
+  pa.onended = pa.onerror = stopPreview;
+  pa.play().then(() => { pvT = setTimeout(stopPreview, 20000); }).catch(stopPreview);                          // máximo 20 s
+}
+libEl.addEventListener('click', e => {
+  const r = e.target.closest('.song'); if (!r) return;
+  const it = view[r.dataset.i]; if (!it) return;
+  if (e.target.closest('.pv')) return togglePreview(it);
+  if (loading) return;
+  cur = it; markSel(); loadFile(it.f);
+});
+$('dir').addEventListener('change', e => { const fs = Array.from(e.target.files); e.target.value = ''; addFiles(fs); });
+addEventListener('pagehide', stopPreview);
+
+function paintSeg(id, attr, val){ document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('on', b.dataset[attr] === val)); }
+document.querySelectorAll('#fType button').forEach(b => b.addEventListener('click', () => { ftype = b.dataset.t; store.set('ftype', ftype); paintSeg('fType', 't', ftype); stopPreview(); renderLib(); }));
+document.querySelectorAll('#fSort button').forEach(b => b.addEventListener('click', () => { fsort = b.dataset.o; store.set('fsort', fsort); paintSeg('fSort', 'o', fsort); renderLib(); }));
+paintSeg('fType', 't', ftype); paintSeg('fSort', 'o', fsort);
+
+/* ---------- Ajustes (se recuerdan en el dispositivo) ---------- */
+let speed = store.get('speed', 'normal');
+function paintSpeed(){ document.querySelectorAll('#speed button').forEach(b => b.classList.toggle('on', b.dataset.s === speed)); }
+document.querySelectorAll('#speed button').forEach(b => b.addEventListener('click', () => { speed = b.dataset.s; store.set('speed', speed); paintSpeed(); }));
+paintSpeed();
+let diff = store.get('diff', 'normal');
+function applyLanes(){                                 // carriles, colores, teclas y resumen de castigo según la dificultad
+  NL = LANES[diff] || 4; const L = LAYOUT[NL];
+  KEYS = {}; L.k.forEach((k, i) => KEYS[k] = i); KL = L.k.map(k => k === ' ' ? 'ESP' : k.toUpperCase()); LC = L.c;
+  held.fill(0); ptr.clear(); resize();                  // el campo se reparte entre NL carriles
+  const p = PEN[diff] || PEN.normal;
+  $('diffNote').textContent = `${NL} carriles · fallar resta ${p.miss}% de energía` + (p.pts ? ` y ${p.pts} puntos` : '');
+}
+function paintDiff(){ document.querySelectorAll('#diff button').forEach(b => b.classList.toggle('on', b.dataset.d === diff)); applyLanes(); }
+document.querySelectorAll('#diff button').forEach(b => b.addEventListener('click', () => {
+  diff = b.dataset.d; store.set('diff', diff); paintDiff();
+  if (!buf) return;                                  // recalcula las fichas y el resumen con la nueva dificultad
+  $('startBtn').disabled = true; setInfo(curName, 'Recalculando fichas…');
+  setTimeout(() => useBuffer(buf, curName), 30);
+}));
+paintDiff();
+const offEl = $('off');
+function paintOff(){ $('offV').textContent = (offEl.value > 0 ? '+' : '') + offEl.value + ' ms'; }
+offEl.value = store.get('offset', '0'); paintOff();
+offEl.addEventListener('input', () => { paintOff(); store.set('offset', offEl.value); });
+
+/* =====================================================================
+   MENÚ POR PANTALLAS: principal → Jugar/Práctica → dificultad y velocidad → canciones. Opciones y Demo salen del principal.
+   ===================================================================== */
+let screen = 'main', flow = 'play';                    // flow: play | practice (solo esta partida) | demo
+const effPractice = () => $('practice').checked || flow === 'practice';
+function syncGo(){ $('toSongs').disabled = flow === 'demo' && $('startBtn').disabled; }
+function go(sc){
+  screen = sc; stopPreview();
+  for (const id of ['main', 'diff', 'songs', 'opts']) $('s-' + id).hidden = id !== sc;
+  $('toSongs').textContent = flow === 'demo' ? 'Empezar demo' : 'Elegir canción ›';
+  document.querySelectorAll('.chip').forEach(c => c.hidden = !effPractice());
+  syncGo(); $('menu').scrollTop = 0;
+}
+new MutationObserver(syncGo).observe($('startBtn'), {attributes:true, attributeFilter:['disabled']});
+const ACT = {play(){ flow = 'play'; go('diff'); }, practice(){ flow = 'practice'; go('diff'); }, opts(){ go('opts'); }, demo(){ flow = 'demo'; go('diff'); }};
+const mis = [...document.querySelectorAll('#mainList .mi')], setOn = i => mis.forEach((x, k) => x.classList.toggle('on', k === i));
+mis.forEach((b, i) => b.addEventListener('click', () => { setOn(i); ACT[b.dataset.a](); }));
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+$('toSongs').addEventListener('click', () => { if (flow !== 'demo') go('songs'); else if (!$('startBtn').disabled) begin(); });
+addEventListener('keydown', e => {                      // teclado en el menú principal: ↑ ↓ Enter
+  if (state !== 'menu' || screen !== 'main') return;
+  let i = mis.findIndex(x => x.classList.contains('on'));
+  if (e.key === 'Enter'){ mis[i].click(); return; }
+  if (e.key === 'ArrowDown') i = (i + 1) % mis.length; else if (e.key === 'ArrowUp') i = (i + mis.length - 1) % mis.length; else return;
+  e.preventDefault(); setOn(i);
+});
+$('practice').checked = store.get('practice', '0') === '1';
+$('practice').addEventListener('change', () => store.set('practice', $('practice').checked ? '1' : '0'));
+const vibEl = $('vib'); let vibOn = store.get('vib', '1') === '1';
+function buzz(ms){ try { if (vibOn && navigator.vibrate) navigator.vibrate(ms); } catch(e){} }   // seguro: si no hay soporte, no pasa nada
+vibEl.checked = vibOn;
+vibEl.addEventListener('change', () => { vibOn = vibEl.checked; store.set('vib', vibOn ? '1' : '0'); buzz(30); });
+if (!navigator.vibrate){ vibEl.disabled = true; vibEl.checked = false; $('vibNote').textContent = 'Este navegador no permite vibración (por ejemplo, Safari en iPhone).'; }
+
+/* =====================================================================
+   PARTIDA
+   Fuente de verdad: AC.currentTime. Cada ficha tiene su instante de golpe
+   n.hit = startAt + n.t + offset, y su posición sale solo de (n.hit - ahora).
+   ===================================================================== */
+const sEl = $('score'), cEl = $('combo'), jEl = $('judge'), cntEl = $('count'), progEl = document.querySelector('#prog i');
+
+async function begin(){
+  if (!buf) return;
+  stopPreview();                                   // el preview nunca convive con el audio del juego
+  // El AudioContext se crea/reanuda dentro del gesto del usuario (obligatorio en iOS/Android)
+  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)({latencyHint:'interactive'});
+  stopAudio();
+  const ready = AC.resume();
+  fall = FALL[speed]; pps = (hitY + th) / fall; practice = effPractice();
+  try { await ready; } catch(e){}
+  const off = (+offEl.value) / 1000;
+  startAt = AC.currentTime + LEAD;
+  src = AC.createBufferSource(); src.buffer = buf;
+  gain = AC.createGain(); src.connect(gain); gain.connect(AC.destination);
+  src.start(startAt);
+  prepVideo();
+  lastEnd = 0;
+  for (const n of notes){ n.st = 0; n.hit = startAt + n.t + off; n.end = n.hit + n.dur; lastEnd = Math.max(lastEnd, n.end); } // st: 0 pendiente, 1 sosteniendo, 2 completada, 3 fallada
+  score = combo = maxCombo = 0; cnt = {p:0, g:0, m:0}; head = vis = 0; fx = []; failT = 0; parts = []; clearTimeout(endTm); lastNow = 0; energy = 60; held.fill(0); ptr.clear(); setMeter();
+  sEl.textContent = '0'; cEl.textContent = ''; cntEl.textContent = ''; progEl.style.width = '0';
+  $('menu').hidden = true; $('dlg').hidden = true; $('hud').hidden = false;
+  state = 'play';
+}
+function stopAudio(fade){
+  vid.pause();
+  if (!src) return;
+  try {
+    if (fade){ gain.gain.setTargetAtTime(0, AC.currentTime, .04); src.stop(AC.currentTime + .3); }
+    else src.stop();
+  } catch(e){}
+  src = null;
+}
+
+/* ---------- Aciertos ---------- */
+function showJudge(txt, col){
+  jEl.textContent = txt; jEl.style.color = col;
+  jEl.animate([{opacity:1, transform:'translateY(0) scale(1.25)'}, {opacity:0, transform:'translateY(-16px) scale(1)'}],
+              {duration:480, easing:'ease-out', fill:'forwards'});
+}
+function setCombo(){
+  if (combo > 1){
+    cEl.innerHTML = '<b>' + combo + '</b><small>combo</small>';
+    cEl.animate([{transform:'scale(1.18)'}, {transform:'scale(1)'}], {duration:140});
+  } else cEl.textContent = '';
+}
+/* ---------- Rock Meter (energía 0–100 %, empieza en 60 %) ---------- */
+const mEl = $('meter'), mFill = mEl.querySelector('i'), mTxt = mEl.querySelector('span');
+function setMeter(){
+  mFill.style.width = energy + '%'; mFill.style.background = `hsl(${energy * 1.2},80%,58%)`;
+  mTxt.textContent = Math.round(energy) + '%'; mEl.classList.toggle('low', energy < 20);
+}
+function addE(d, now){                           // sube/baja la energía; a 0 % se pierde (salvo modo práctica)
+  energy = Math.max(0, Math.min(100, energy + d)); setMeter();
+  if (energy <= 0 && !practice && state === 'play') finish(false, now);
+}
+const setScore = () => { sEl.textContent = Math.round(score).toLocaleString('es'); };
+const pen = () => PEN[diff] || PEN.normal;                      // castigo de la dificultad actual
+const loseScore = v => { if (v > 0){ score = Math.max(0, score - v); setScore(); } };
+const mult = () => 1 + Math.min(Math.floor(combo / 10), 9) * .2;   // multiplicador por racha
+
+function hit(n, perfect, now){
+  n.st = n.dur > 0 ? 1 : 2;                      // nota larga: queda "sosteniendo" hasta soltar o terminar
+  combo++; maxCombo = Math.max(maxCombo, combo);
+  score += Math.round((perfect ? 300 : 100) * mult());
+  perfect ? cnt.p++ : cnt.g++;
+  fx.push({l:n.lane, t:T(), k:perfect ? 1 : 0}); buzz(perfect ? 14 : 9);
+  showJudge(perfect ? 'Perfect' : 'Good', perfect ? '#ffe27a' : '#7fe3ff');
+  setCombo(); setScore(); addE(perfect ? 3.5 : 2, now);
+}
+function tap(l){
+  if (state !== 'play') return;
+  const now = AC.currentTime; flash[l] = T();
+  for (let i = head; i < notes.length; i++){
+    const n = notes[i], dt = now - n.hit;
+    if (dt < -GOOD) break;                       // las siguientes aún están lejos
+    if (n.lane !== l || n.st !== 0 || dt > GOOD) continue;
+    hit(n, Math.abs(dt) <= PERFECT, now); return; // se golpea la ficha pendiente más antigua del carril
+  }
+  if (now > startAt){ if (combo){ combo = 0; setCombo(); } showJudge('Sin ficha', '#9a96b8'); loseScore(pen().pts / 4); addE(-pen().empty, now); } // toque en vacío
+}
+function missNote(n, now){
+  cnt.m++; combo = 0; setCombo(); showJudge('Miss', '#ff5d73'); loseScore(pen().pts); addE(-pen().miss, now);
+}
+function update(now){
+  syncVideo(now);
+  const dt = Math.max(0, Math.min(.1, now - lastNow)); lastNow = now;
+  for (let i = head; i < notes.length && state === 'play'; i++){
+    const n = notes[i];
+    if (n.hit > now + GOOD) break;
+    if (n.st === 0 && now - n.hit > GOOD){ n.st = 3; missNote(n, now); }   // se escapó (o la larga nunca se tocó)
+    else if (n.st === 1){                                                  // nota larga en curso
+      flash[n.lane] = T();
+      if (held[n.lane] <= 0 && now < n.end - .1){                          // soltó antes: simplemente deja de sumar, sin restar nada
+        n.st = 2; showJudge('Soltada', '#9a96b8');
+      } else if (now >= n.end - .1){                                       // la mantuvo hasta el final
+        n.st = 2; score += 100; setScore(); addE(3, now); fx.push({l:n.lane, t:T(), k:1});
+      } else { score += 150 * dt * mult(); setScore(); addE(8 * dt, now); } // sostener suma puntos y energía poco a poco
+    }
+  }
+  if (state !== 'play') return;
+  while (head < notes.length && notes[head].st >= 2) head++;
+  const c = Math.ceil(startAt - now), txt = c > 0 ? String(c) : '';
+  if (cntEl.textContent !== txt) cntEl.textContent = txt;
+  progEl.style.width = Math.max(0, Math.min(100, (now - startAt) / buf.duration * 100)) + '%';
+  if (head >= notes.length && now > lastEnd + 1.2) finish(true, now);      // llegó al final con energía > 0
+}
+
+/* ---------- Video de fondo ----------
+   El reloj maestro sigue siendo el del audio (AC.currentTime, pista decodificada del mismo archivo): es el único preciso al milisegundo.
+   El video va mudo y esclavo de ese reloj: arranca con la partida, se pausa/reanuda con ella y se corrige comparando
+   vid.currentTime con (tiempo de juego - startAt). Así fichas, sonido e imagen coinciden, offset incluido. */
+function prepVideo(){
+  vid.muted = true; vid.playbackRate = 1;
+  if (!vidURL){ vid.style.display = 'none'; return; }
+  vid.pause(); try { vid.currentTime = 0; } catch(e){}
+  vid.style.display = 'block';
+}
+function syncVideo(now){
+  if (!vidURL) return;
+  const want = now - startAt;                         // posición esperada del video
+  if (want < 0){ if (!vid.paused) vid.pause(); return; }   // durante la cuenta atrás
+  if (vid.paused && !vid.ended) vid.play().catch(() => {});
+  if (vid.seeking || !isFinite(vid.duration) || want > vid.duration) return;
+  const d = vid.currentTime - want;
+  if (Math.abs(d) > .3) vid.currentTime = want;       // desfase grande: salto
+  else vid.playbackRate = Math.abs(d) > .04 ? (d > 0 ? .95 : 1.05) : 1;   // desfase pequeño: ajuste suave
+}
+
+/* ---------- Pausa y fin ---------- */
+function dialog(title, mode){
+  const tot = cnt.p + cnt.g + cnt.m, acc = tot ? Math.round(100 * (cnt.p + cnt.g * .6) / tot) : 0, sc = Math.round(score);
+  let rec = '';
+  if (mode === 'over'){                                       // récord por canción y dificultad (no cuenta en práctica)
+    const k = 'rec:' + curName + '|' + diff, old = +store.get(k, '0');
+    if (practice) rec = '<b>Modo práctica</b><span>no cuenta para el récord</span>';
+    else if (sc > old){ store.set(k, String(sc)); rec = '<b>¡Nuevo récord!</b>' + (old ? `<span>antes ${old.toLocaleString('es')}</span>` : ''); }
+    else rec = old ? `<b>Récord: ${old.toLocaleString('es')}</b>` : '<b>Aún sin récord</b>';
+  }
+  $('dTitle').textContent = title;
+  $('dStats').innerHTML = `<div><b>${sc.toLocaleString('es')}</b><span>puntos</span></div><div><b>${maxCombo}</b><span>racha máxima</span></div>
+    <div><b>${cnt.p} / ${cnt.g} / ${cnt.m}</b><span>Perfect / Good / Miss</span></div><div><b>${acc}%</b><span>precisión</span></div>` + (rec ? `<div class="rec">${rec}</div>` : '');
+  $('bResume').hidden = mode !== 'pause';
+  $('dlg').hidden = false;
+}
+function finish(win, now){                                     // primero una animación corta y luego la pantalla de resultados
+  state = 'over'; frozen = now; endAt = T(); endWin = win; failT = win ? 0 : endAt;
+  stopAudio(!win);
+  if (win) for (let i = 0; i < 70; i++) parts.push({x:W / 2, y:H * .72, vx:(Math.random() - .5) * W * 1.1, vy:-(300 + Math.random() * H * .9), c:i % 5, r:3 + Math.random() * 4});
+  clearTimeout(endTm);
+  endTm = setTimeout(() => { if (state === 'over') dialog(win ? '¡Canción completa!' : 'Sin energía', 'over'); }, win ? 2300 : 1600);
+}
+function pause(){
+  if (state !== 'play') return;
+  state = 'pause'; AC.suspend(); vid.pause();                // el reloj de audio se congela: todo sigue sincronizado
+  dialog('Pausa', 'pause');
+}
+function resume(){
+  if (state !== 'pause') return;
+  $('dlg').hidden = true; state = 'play'; AC.resume();
+}
+function toMenu(scr){
+  clearTimeout(endTm); parts = []; stopAudio(); vid.style.display = 'none'; state = 'menu';
+  $('dlg').hidden = true; $('hud').hidden = true; $('menu').hidden = false; go(scr || 'main');
+}
+$('startBtn').addEventListener('click', begin);
+$('bRetry').addEventListener('click', begin);
+$('bResume').addEventListener('click', resume);
+$('bMenu').addEventListener('click', () => toMenu('main'));
+$('bSongs').addEventListener('click', () => toMenu('songs'));
+$('pauseBtn').addEventListener('pointerdown', e => { e.stopPropagation(); pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden){ stopPreview(); pause(); } });
+
+/* =====================================================================
+   ENTRADA: multitáctil (pointer events) y teclado D F J K
+   ===================================================================== */
+const laneAt = x => { const l = Math.floor((x - x0) / fw * NL); return l < 0 || l >= NL ? -1 : l; };
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const l = laneAt(e.clientX); if (l < 0) return;
+  try { cv.setPointerCapture(e.pointerId); } catch(_){}   // el pointerup siempre llega, aunque el dedo se mueva
+  ptr.set(e.pointerId, l); held[l]++; tap(l);   // cada dedo genera su propio pointerdown
+});
+const up = e => { const l = ptr.get(e.pointerId); if (l !== undefined){ held[l] = Math.max(0, held[l] - 1); ptr.delete(e.pointerId); } };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (state === 'play') e.preventDefault(); }, {passive:false});
+document.addEventListener('gesturestart', e => e.preventDefault());   // bloquea el zoom por pellizco en iOS
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' || e.key.toLowerCase() === 'p'){ state === 'play' ? pause() : resume(); return; }
+  const l = KEYS[e.key.toLowerCase()];
+  if (l !== undefined && state === 'play') e.preventDefault();         // la barra espaciadora no desplaza ni pulsa botones
+  if (l !== undefined && !e.repeat){ held[l]++; tap(l); }
+});
+addEventListener('keyup', e => { const l = KEYS[e.key.toLowerCase()]; if (l !== undefined) held[l] = Math.max(0, held[l] - 1); });
+
+/* =====================================================================
+   DIBUJO
+   ===================================================================== */
+function rr(x, y, w, h, r){
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+const hasKeys = matchMedia('(hover:hover)').matches;
+
+function draw(now, running){
+  const lw = fw / NL, t = T();
+  g.save(); const e0 = state === 'over' ? t - endAt : -1;
+  if (e0 >= 0 && !endWin && e0 < .6){ const a = 12 * (1 - e0 / .6); g.translate((Math.random() - .5) * a, (Math.random() - .5) * a); }   // sacudida al perder
+  if (vidURL && state !== 'menu'){                 // con video: capa oscura semitransparente para que se lean fichas y carriles
+    g.clearRect(0, 0, W, H); g.fillStyle = 'rgba(8,7,16,.64)'; g.fillRect(0, 0, W, H);
+  } else {                                          // sin video: fondo oscuro predeterminado
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0b0a14'); bg.addColorStop(1, '#17122e');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  }
+
+  for (let i = 0; i < NL; i++){
+    const x = x0 + i * lw;
+    g.fillStyle = i % 2 ? 'rgba(255,255,255,.025)' : 'rgba(255,255,255,.05)'; g.fillRect(x, 0, lw, H);
+    g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(x, 0, 1, H);
+    // destello del carril al tocar
+    const age = t - flash[i];
+    if (age < .25){
+      const gr = g.createLinearGradient(0, hitY, 0, hitY - H * .55);
+      gr.addColorStop(0, rgba(i, .55 * (1 - age / .25))); gr.addColorStop(1, rgba(i, 0));
+      g.fillStyle = gr; g.fillRect(x, hitY - H * .55, lw, H * .55);
+    }
+    // zona de golpe (almohadilla inferior)
+    g.fillStyle = rgba(i, held[i] > 0 ? .4 : .13); rr(x + 4, hitY + 10, lw - 8, H - hitY - 34, 14); g.fill();
+    if (hasKeys){ g.fillStyle = 'rgba(255,255,255,.4)'; g.font = KL[i].length > 1 ? '700 13px system-ui' : '700 20px system-ui'; g.textAlign = 'center';
+      g.fillText(KL[i], x + lw / 2, hitY + (H - hitY) / 2 + 6); }
+  }
+  g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(x0 + fw - 1, 0, 1, H);
+  // banda de tolerancia y línea de golpe
+  g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(x0, hitY - GOOD * pps, fw, GOOD * pps * 2);
+  for (let i = 0; i < NL; i++){ g.fillStyle = rgba(i, .95); g.fillRect(x0 + i * lw + 4, hitY - 2, lw - 8, 4); }
+
+  if (running){
+    // fichas y colas de notas largas: posición calculada solo con el reloj de audio
+    for (let i = vis; i < notes.length; i++){
+      const n = notes[i], dt = n.hit - now;
+      if (dt > fall + .05) break;
+      const y = hitY - dt * pps, top = hitY - (n.end - now) * pps;
+      if (top - th / 2 > H){ if (i === vis) vis++; continue; }
+      if (n.st === 2) continue;
+      const x = x0 + n.lane * lw + 5, w = lw - 10, dead = n.st === 3, on = n.st === 1;
+      if (n.dur > 0){                                   // cola: al sostener, la base se queda en la línea y la cola se consume
+        const yb = on ? hitY : y;
+        g.fillStyle = dead ? 'rgba(120,110,150,.3)' : rgba(n.lane, on ? .85 : .45);
+        rr(x + w * .22, top, w * .56, Math.max(8, yb - top), 10); g.fill();
+      }
+      if (on){                                          // efecto "sosteniendo"
+        g.fillStyle = rgba(n.lane, .35 + .25 * Math.sin(t * 24)); rr(x - 8, hitY - th / 2, w + 16, th, 16); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.9)'; rr(x + 6, hitY - 5, w - 12, 10, 5); g.fill();
+        continue;
+      }
+      g.fillStyle = dead ? 'rgba(150,140,180,.12)' : rgba(n.lane, .22); rr(x - 3, y - th / 2 - 3, w + 6, th + 6, 15); g.fill(); // halo
+      g.fillStyle = dead ? 'rgba(120,110,150,.55)' : rgba(n.lane, 1); rr(x, y - th / 2, w, th, 12); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.28)'; rr(x + 8, y - th / 2 + 7, w - 16, 6, 3); g.fill();                                  // brillo
+    }
+    // efectos de acierto: anillo + ficha que se expande y desvanece
+    for (let i = fx.length - 1; i >= 0; i--){
+      const f = fx[i], p = (t - f.t) / .35;
+      if (p >= 1){ fx.splice(i, 1); continue; }
+      const cx = x0 + f.l * lw + lw / 2;
+      g.strokeStyle = f.k ? `rgba(255,226,122,${1 - p})` : rgba(f.l, 1 - p); g.lineWidth = 4;
+      g.beginPath(); g.arc(cx, hitY, lw * (.25 + .6 * p), 0, 6.283); g.stroke();
+      const s = 1 + .35 * p, w = (lw - 10) * s, h = th * s;
+      g.fillStyle = rgba(f.l, .8 * (1 - p)); rr(cx - w / 2, hitY - h / 2, w, h, 12); g.fill();
+    }
+  }
+  g.restore();
+  if (state !== 'over') return;
+  const ep = t - endAt, dts = Math.min(.05, t - lastDraw); lastDraw = t;
+  g.textAlign = 'center';
+  if (!endWin){                                                                  // perder: destello rojo, la pantalla se apaga y aparece el texto
+    g.fillStyle = `rgba(255,60,80,${Math.max(0, .4 * (1 - ep / .5))})`; g.fillRect(0, 0, W, H);
+    g.fillStyle = `rgba(8,7,16,${Math.min(.72, ep * .55)})`; g.fillRect(0, 0, W, H);
+    g.globalAlpha = Math.min(1, ep * 2); g.fillStyle = '#ff8a99'; g.font = '800 40px system-ui'; g.fillText('Sin energía', W / 2, H * .4 + 24 * (1 - g.globalAlpha)); g.globalAlpha = 1;
+  } else {                                                                       // ganar: anillos dorados, confeti y texto
+    for (let k = 0; k < 3; k++){ const q = ep - k * .22; if (q > 0 && q < 1){ g.strokeStyle = `rgba(255,226,122,${1 - q})`; g.lineWidth = 1 + 5 * (1 - q); g.beginPath(); g.arc(W / 2, H * .4, q * Math.min(W, 460) * .6, 0, 6.283); g.stroke(); } }
+    const fade = Math.max(0, 1 - Math.max(0, ep - 1.6) / .6);
+    for (const p of parts){ p.x += p.vx * dts; p.y += p.vy * dts; p.vy += 900 * dts; g.fillStyle = `rgba(${RGB[p.c]},${fade})`; g.fillRect(p.x, p.y, p.r * 1.6, p.r); }
+    g.globalAlpha = Math.min(1, ep * 2.5); g.fillStyle = '#ffe27a'; g.font = '800 40px system-ui'; g.fillText('¡Completa!', W / 2, H * .4 + 8 + 16 * (1 - g.globalAlpha)); g.globalAlpha = 1;
+  }
+}
+
+function frame(){
+  requestAnimationFrame(frame);
+  let now = 0;
+  if (state === 'play' || state === 'pause') now = AC.currentTime; else if (state === 'over') now = frozen;
+  if (state === 'play') update(now);
+  draw(now, state !== 'menu');
+}
+
+resize();
+frame();
+})();
+</script>
+<script>if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
+</body>
+</html>
